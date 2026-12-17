@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Authenticate release and check both files
+      - name: Verify the update manifest and signed installer checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -24,9 +24,11 @@ jobs:
           tail -c +65 release.bin > "$RUNNER_TEMP/message"
           openssl pkeyutl -verify -pubin -inkey update.pub -rawin \
             -sigfile "$RUNNER_TEMP/signature" -in "$RUNNER_TEMP/message"
-          sha256sum Hunter-AI-Office-macOS-arm64.zip Hunter-AI-Office-Windows-x64.exe > "$RUNNER_TEMP/sums"
+          openssl pkeyutl -verify -pubin -inkey update.pub -rawin \
+            -sigfile SHA256SUMS.sig -in SHA256SUMS
+          sha256sum Hunter-AI-Office-macOS-arm64.zip Hunter-AI-Office-Windows-x64.exe Hunter-AI-Office-macOS-arm64.pkg > "$RUNNER_TEMP/sums"
           cmp SHA256SUMS "$RUNNER_TEMP/sums"
-          { printf 'hunter-ai-office-v1\n%s\n' "${tag#v}"; cut -d' ' -f1 SHA256SUMS; } | cmp - "$RUNNER_TEMP/message"
+          { printf 'hunter-ai-office-v1\n%s\n' "${tag#v}"; head -n 2 SHA256SUMS | cut -d' ' -f1; } | cmp - "$RUNNER_TEMP/message"
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Publish only verified assets against the public documentation branch
         env:
@@ -38,7 +40,7 @@ jobs:
           test "$TAG" != "$latest"
           test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
           gh release create "$TAG" --target main --latest --title "Hunter AI Office $TAG" \
-            --notes 'Apple Silicon Mac은 ZIP을 풀고 Windows x64는 EXE를 실행하세요. 로그인 없이 자동 업데이트됩니다. [설치 및 서명 안내](https://github.com/prorice/hunter-ai-office-releases#다운로드)' \
-            release.bin Hunter-AI-Office-macOS-arm64.zip Hunter-AI-Office-Windows-x64.exe SHA256SUMS IBM-Plex-OFL.txt
+            --notes 'Apple Silicon Mac은 [PKG](https://github.com/prorice/hunter-ai-office-releases/releases/latest/download/Hunter-AI-Office-macOS-arm64.pkg)로 최초 설치하세요. 이후 앱이 ZIP으로 자동 업데이트됩니다. Apple 서명·공증은 적용되지 않았습니다. Windows x64는 EXE를 실행하세요. [설치 및 서명 안내](https://github.com/prorice/hunter-ai-office-releases#다운로드)' \
+            Hunter-AI-Office-macOS-arm64.pkg SHA256SUMS.sig release.bin Hunter-AI-Office-macOS-arm64.zip Hunter-AI-Office-Windows-x64.exe SHA256SUMS IBM-Plex-OFL.txt
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME"
